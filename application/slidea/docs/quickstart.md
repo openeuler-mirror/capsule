@@ -2,6 +2,18 @@
 
 This guide explains the fastest way to start using Slidea, with the recommended skill-based path first and direct source execution second.
 
+## Feature Overview
+
+Beyond the core "request → deck" flow, the current Slidea supports:
+
+- **Document-driven generation**: hand Slidea a pile of files or URLs and it first consolidates them into a single structured document, then builds the deck from it. Extracted document images can be reused as slide illustrations. See [Document Processor](core/document-processor.md).
+- **Style cloning**: point Slidea at a reference PPTX and it imitates that deck's visual style (colors, typography, layout grammar, decorations) instead of a built-in template. See [Style Pack Workflow](cli.md#3-style-pack-workflow).
+- **Built-in templates**: seven ready-made visual themes, auto-selected per topic — General Light, General Dark, Political Red, Academic Blue, Cute Colorful, Chinese Art, English Art. See [SVG Route](svg-route.md#built-in-templates).
+- **Math formulas**: display LaTeX formulas on slides, rendered as transparent PNGs and embedded like images. See [SVG Route — Formula Rendering](svg-route.md#formula-rendering).
+- **Page-level editing after generation**: reword text, swap images, adjust layout, or redraw a page as a diagram by editing the generated SVG source — no full re-run needed. See [Editing Generated Decks](page-editing.md).
+- **Standalone deep research**: run the recursive research engine by itself (CLI or installable skill) when you want the report without the slides. See [Deep Research CLI](cli.md#4-scriptsrun_deep_researchpy).
+- **Flexible image sourcing**: web image search, AI image generation (remote API or a local ComfyUI), and document images, scored and distributed per page. See [Configuration Reference](configuration.md#image-pipeline).
+
 ## Recommended Path: Install Slidea as a Skill
 
 Slidea is primarily designed to run as an installed skill inside an agent environment.
@@ -36,7 +48,10 @@ Optional but commonly useful:
 
 - Tavily API keys for search
 - embedding model settings, or `DISABLE_EMBEDDING=true`
-- VLM settings for image scoring and distribution
+- VLM settings for image scoring, document-image filtering, and the opt-in visual review pass
+- an image generation backend (remote API or local ComfyUI) for AI-illustrated pages
+
+Every setting is documented in [Configuration Reference](configuration.md).
 
 ## Bootstrap the Local Runtime
 
@@ -65,14 +80,14 @@ Recommended models:
 - `DEFAULT_LLM_MODEL`: `kimi-k3` (preferred), `google/gemini-3.1-pro-preview`, `GLM-5.2`, or `deepseek-v4-pro`
 - `DEFAULT_VLM_MODEL`: `kimi-k3` (preferred), `kimi-2.5`, or `kimi-2.6`
 
-Recommended minimum for a friction-free local setup:
+Recommended minimum for a local setup:
 
 ```env
 DISABLE_EMBEDDING=true
 USE_CACHE=true
-USE_WEB_IMG_SEARCH=false
-USE_IMG_GEN=false
 ```
+
+AI image generation stays off until you configure one of the image generation backends; see [Configuration Reference](configuration.md#image-pipeline).
 
 ## Dry Run First
 
@@ -178,29 +193,34 @@ Typical contents:
 - `<topic>.pptx`: final PPTX deliverable at the cache root
 - `slides/`: editable SVG source pages
 - `slides/prompts/`: per-page LLM input audit trail
-- `slides/images/`: downloaded image assets
+- `slides/images/`: downloaded image assets (web search, AI generation, document images, and formulas all land here)
+- `formulas.json`: registry of every rendered formula (LaTeX source, PNG path, size) when a page used formulas
+
+Additional directories appear only when the corresponding feature is used:
+
+- `style_pack/`, `slides/style_references/`, `slides/images/style-pack/`: reference-PPTX style mode (`--style-pack`)
+- `<output_root>/documents/<task_id>/`: document-processing artifacts (`structured.md`, scored `doc_images.json`) when generation starts from user documents
 
 ## Common Local Modes
 
-Fastest local content-only setup:
+For a local content-only run, set `DISABLE_EMBEDDING=true` and leave the image generation backend unconfigured. Pass both flags below to skip research and web image search. The CLI defaults to `--image-search on`, which overrides `USE_WEB_IMG_SEARCH` in `.env`.
 
-```env
-DISABLE_EMBEDDING=true
-USE_WEB_IMG_SEARCH=false
-USE_IMG_GEN=false
+```bash
+.venv/bin/python scripts/run_ppt_pipeline.py \
+  --text "<request>" --session-id local-content-demo \
+  --research-mode skip --image-search off
 ```
 
 Search-assisted setup:
 
 ```env
-TAVILY_API_KEYS=key1,key2
-USE_WEB_IMG_SEARCH=true
+TAVILY_API_KEYS='["key1","key2"]'
 ```
 
 Deep-research capable setup:
 
 ```env
-TAVILY_API_KEYS=...
+TAVILY_API_KEYS='["key1","key2"]'
 DISABLE_EMBEDDING=false
 EMBEDDING_MODEL=...
 EMBEDDING_API_KEY=...

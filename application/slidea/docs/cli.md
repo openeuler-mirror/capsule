@@ -1,22 +1,36 @@
 # CLI Reference
 
-This document aims to cover every command-line entrypoint currently present in the repository and to distinguish between stable user-facing CLIs and developer-only script entrypoints.
+This document aims to cover every command-line entrypoint currently present in the repository and to distinguish between stable user-facing CLIs, skill-workflow tooling, and developer-only script entrypoints.
 
 ## CLI Inventory
 
-There are four public script entrypoints under `scripts/` and two developer-only module entrypoints under `core/utils/`.
+There are six public script entrypoints under `scripts/`, three skill-workflow tools that agents invoke on the user's behalf, and a set of developer-only helpers.
 
 ### Public script entrypoints
 
 - `scripts/run_ppt_pipeline.py`
 - `scripts/patch_render_missing.py`
+- `scripts/run_deep_research.py`
+- `scripts/svg_to_pptx.py`
 - `scripts/install/install.py`
 - `scripts/export_skill.py`
 
-### Developer-only entrypoints with `__main__`
+### Skill-workflow tooling
+
+These entrypoints are stable and documented, but they are steps of an agent-driven workflow rather than commands an end user types directly:
+
+- `scripts/pptx_to_style_pack.py` — reference-PPTX style extraction (see [Style Pack Workflow](#3-style-pack-workflow))
+- `scripts/validate_style_pack.py` — style pack validation (see [Style Pack Workflow](#3-style-pack-workflow))
+- `scripts/render_formula.py` — on-demand formula rendering for page edits (see [Editing Generated Decks](page-editing.md))
+
+### Developer-only entrypoints
 
 - `core/utils/crawl.py`
-- `core/utils/tavily_search.py`
+- `core/utils/search.py`
+- `scripts/html_to_pptx.py`
+- `scripts/pixel_diff.py`
+- `scripts/verify_font_fallback.py`
+- `scripts/ci/` (review helpers)
 
 The developer-only entrypoints are executable, but they are not stable product interfaces and should not be treated as part of the supported runtime contract.
 
@@ -46,11 +60,12 @@ python3 scripts/run_ppt_pipeline.py --text "<request>"
 | `--continue` | No* | Continue unfinished checkpoint work after timeout/process termination |
 | `--session-id` | No | Public task identifier. If omitted for a new run, a unique id (`auto_<pid>_<ts>`) is generated. Reuse an explicit id for continuation, interrupt replies, patching, or staged execution. |
 | `--stages` | No | Comma-separated stage list, default `all` |
-| `--research-mode` | No | Runtime override for research routing: `skip`, `simple`, `deep` |
-| `--use-cache` | No | String boolean controlling cache-backed reuse |
-| `--image-search` | No | String boolean override for web image search |
+| `--research-mode` | No | Runtime override for research routing: `skip`, `simple`, `deep`. Set `skip` when the request already consolidates all material (e.g. after document processing). |
+| `--use-cache` | No | `true` or `false`. The CLI defaults to `true` and overrides `USE_CACHE`. |
+| `--image-search` | No | `on` or `off`. The CLI defaults to `on` and overrides `USE_WEB_IMG_SEARCH`. |
 | `--style-pack` | No | Prepared style-pack directory. The pack is validated and copied into the run. |
 | `--allow-style-source-content` | No | Explicitly allow the style pack's source PPTX to also be read as content. Use only for intentional dual use. |
+| `--image-json` | No | Path to a `doc_images.json` file (`path` + `description` per image). Copied into the run directory so content pages can pick document images as illustrations. Produced by the [document processor](core/document-processor.md). |
 | `--run-id` | No | Advanced internal override for legacy collision disambiguation or debugging. Normal callers use `--session-id`. |
 | `--recursion-limit` | No | LangGraph recursion limit, default `500` |
 | `--dry-run` | No | Run preflight only and skip generation |
@@ -147,7 +162,7 @@ Top-level shape:
 }
 ```
 
-`output_dir` is rooted at the configured output root (`<slidea_install_dir>/output/` by default; override via `OUTPUT_DIR` in `.env`).
+`output_dir` is rooted at the configured output root (`<slidea_install_dir>/output/` by default, or the directory configured via `OUTPUT_DIR`).
 
 Known stage values produced by the current code path:
 
@@ -192,6 +207,8 @@ This matches the interaction hints emitted by the runtime:
 - `question` -> resume with `payload.answer`
 - `edit_text` -> resume with `payload.text`
 
+`--resume` restores the research mode, cache setting, and image-search setting recorded in the original run's `run.json`.
+
 ### Stage-specific expected states
 
 - `missing_required_info`: parse or research cannot proceed until the user supplies missing information
@@ -212,6 +229,7 @@ Depending on the stage, it may also read or write:
 - `thought/thought.md`
 - `outline/outline.json`
 - `ppt.json`
+- `formulas.json` — registry of every formula rendered for the run (see [SVG Route](svg-route.md#formula-rendering))
 
 Notes on the reference files:
 
@@ -301,7 +319,7 @@ The command:
 2. loads `<output_root>/<run_id>/outline/outline.json`, then resolves the render directory from `ppt.json` or `<run_id>/slides`,
 3. chooses target indices,
 4. regenerates only the needed page types,
-5. reuses the immutable style pack and runs the same style-aware dynamic-content quality gate when applicable,
+5. reuses the immutable style-pack snapshot and runs the same style-aware dynamic-content quality gate when applicable,
 6. refuses export if any outline page remains missing, otherwise rebuilds the native PPTX,
 7. updates `ppt.json`.
 
@@ -331,7 +349,113 @@ The patch flow does not use one generic regeneration path. It dispatches by page
 
 That keeps the patch behavior aligned with the full render pipeline.
 
-## 3. `scripts/install/install.py`
+## 3. Style Pack Workflow
+
+A style pack teaches Slidea to imitate the visual style of a reference PPTX. The workflow has three parts: convert the reference deck, author and validate the pack, then consume it in a generation run.
+
+### Step 1 — `scripts/pptx_to_style_pack.py`
+
+Converts a user-supplied reference PPTX into editable SVG material for style authoring:
+
+```bash
+SESSION_ID="style-demo-$(date +%s)-$$"
+.venv/bin/python scripts/pptx_to_style_pack.py reference.pptx --session-id "$SESSION_ID"
+```
+
+- `--session-id` is required and is shared with the later generation run.
+- Output is fixed at `/tmp/slidea/style-packs/<session-id>`.
+- The command produces editable reference SVGs, extracted image assets, `reference/conversion-report.json`, and an advisory `asset-inventory.json`.
+- It intentionally does **not** create `style-pack.json` or PNG previews.
+
+The inventory reports deterministic candidate signals only. The agent reads it together with the selected SVG source, chooses a small representative subset of pages, and authors the cross-page design grammar plus per-page type/density/structure/layout rules in `style-pack.json`. The grammar records `global_style.text_container_usage` as a separate design dimension (unboxed text vs. filled backgrounds vs. bordered boxes, and which roles use title bands, labels, callouts, cards, summary strips). Reusable template decorations must be explicitly authorized through top-level `reusable_assets` and page-level `fixed_image_elements`. The subset must include one genuine cover, TOC, separator, or thanks reference for each such role present in the source; special-role completeness takes priority over the normal representative-page count.
+
+### Step 2 — `scripts/validate_style_pack.py`
+
+Validates an authored pack before use:
+
+```bash
+.venv/bin/python scripts/validate_style_pack.py "/tmp/slidea/style-packs/$SESSION_ID"
+```
+
+### Step 3 — generate with `--style-pack`
+
+```bash
+.venv/bin/python scripts/run_ppt_pipeline.py \
+  --text "<request>" \
+  --session-id "$SESSION_ID" \
+  --style-pack "/tmp/slidea/style-packs/$SESSION_ID"
+```
+
+Runtime behavior of a style-mode run:
+
+- At startup the validated pack is copied to `output/<run_id>/style_pack/`.
+- Reference ids are selected during outline generation using page type, density, and structure, then saved in `outline/outline.json`. Page type is an exact-match constraint; cross-role assignments such as TOC-to-thanks are rejected.
+- When a cover, TOC, separator, or thanks page has no matching reference, it uses the fixed visual elements from a reference content page if available and generates its own content. If a page has no applicable reference, it uses the built-in template for that page.
+- Before parallel generation, Slidea prepares prompt-safe references under `slides/style_references/` and copies inherited shell images plus agent-authorized reusable images into `slides/images/style-pack/`; every other source-slide image remains reference-only.
+- Generated style-mode pages receive the assigned background, master/layout layers, title geometry, header/footer, fixed logos, authorized `back`/`front` decorations, and page-number format through deterministic composition after generation, VLM review, and quality repair.
+- Invalid packs, invalid model assignments after retry, or style-asset preflight errors fall back to the built-in template workflow for the entire run. Runs without `--style-pack` keep the existing workflow unchanged.
+
+Keep style input and content input strictly separate: the reference PPTX path/URL must not appear in `--text`; carry style only through `--style-pack`. The full authoring contract lives in [`skill/slidea/references/style-pack.md`](../skill/slidea/references/style-pack.md).
+
+## 4. `scripts/run_deep_research.py`
+
+Standalone CLI for the deep research engine, also packaged as the installable Deep Research skill ([overview](../README.md#deep-research-skill)). Use it when you want the research report without generating slides.
+
+### Purpose
+
+- run the recursive research/writing graph on a topic,
+- resume an interrupted research run from its checkpoint,
+- write a structured markdown report under the output root.
+
+### Basic usage
+
+```bash
+.venv/bin/python scripts/run_deep_research.py --research-request "<topic>" --session-id "<id>"
+```
+
+### Arguments
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `--research-request` | New runs only | Research topic or request text |
+| `--session-id` | No | Session identifier; generated (`auto_<pid>_<ts>`) when omitted. Reuse the same explicit value to resume. |
+| `--run-id` | No | Explicit run_id override; skips the LLM-generated semantic suffix. Rarely needed — `--session-id` recovery handles resume. |
+| `--resume` | No | Continue from the last checkpoint of the session's original run |
+| `--recursion-limit` | No | LangGraph recursion limit, default `500` |
+
+### Behavior notes
+
+- Run directories use the same `<timestamp>_<semantic-summary>` naming as PPT runs, so output sorts lexically by time. Semantic naming falls back to `<timestamp>_research` when the LLM call fails.
+- Resume resolves the original run from `--session-id` (a session shared by multiple original runs is refused rather than guessed); `--run-id` is the explicit fallback.
+- The report lands under the run's directory in the configured output root; see [Deep Research App](core/deep-research.md) for what the report contains and how the graph produces it.
+- Tavily keys and embedding settings improve retrieval quality but are optional; without them the engine degrades instead of failing.
+
+## 5. `scripts/render_formula.py`
+
+Renders a single LaTeX display formula to a transparent PNG for an existing run and records it in `formulas.json`. It exists for agent-led page editing (adding or replacing a formula without re-running generation).
+
+```bash
+.venv/bin/python scripts/render_formula.py '<latex>' \
+  --out "<run_id_dir>/slides" --color "#FFFFFF"
+```
+
+Omit `--color` to use black. The default resolution is 300 DPI and can be changed with `--dpi`.
+
+Full contract: [Editing Generated Decks](page-editing.md#scriptsrender_formulapy).
+
+## 6. `scripts/svg_to_pptx.py`
+
+Standalone SVG-to-PPTX converter. It converts a slides directory or individual SVG files into a native editable PPTX. To update an edited run's original PPTX, use `svg_dir` and `topic` from `ppt.json` and set `-o` to the directory containing the original PPTX.
+
+```bash
+.venv/bin/python scripts/svg_to_pptx.py "<svg_dir>" -o "<run_id_dir>" -n "<topic>"
+```
+
+For standalone conversions, omitting `-o` writes to the input directory or the first SVG file's parent directory.
+
+Full contract: [Editing Generated Decks](page-editing.md#scriptssvg_to_pptxpy).
+
+## 7. `scripts/install/install.py`
 
 This is the local bootstrap and environment-installation CLI.
 
@@ -397,7 +521,7 @@ It also requires:
 - a usable system Python bootstrap interpreter
 - network access for dependency downloads
 
-## 4. `scripts/export_skill.py`
+## 8. `scripts/export_skill.py`
 
 This is the source-tree skill export CLI.
 
@@ -434,7 +558,7 @@ The exporter reads `skill/slidea/manifest.json` and assembles a skill package th
 
 The exporter intentionally excludes `scripts/export_skill.py` from the exported skill package.
 
-## 5. Developer-only entrypoints
+## 9. Developer-only entrypoints
 
 These entrypoints are executable but should be treated as internal utilities rather than supported public CLIs.
 
@@ -444,23 +568,27 @@ Purpose:
 
 - manually test `get_content()` against a local file or remote URL
 
-Current `__main__` behavior:
-
-- directly runs `get_content("https://arxiv.org/pdf/2310.08560")`
-
 This is not parameterized and is best understood as a developer smoke hook.
 
-### `core/utils/tavily_search.py`
+### `core/utils/search.py`
 
 Purpose:
 
 - manually test Tavily batch search behavior
 
-Current `__main__` behavior:
+The `__main__` path runs `tavily_search([...])` with hard-coded example queries. It is not a stable CLI contract and should not be documented as a user-facing command surface.
 
-- directly runs `tavily_search([...])` with hard-coded example queries
+### `scripts/html_to_pptx.py`
 
-This is also not a stable CLI contract and should not be documented as a user-facing command surface.
+Standalone HTML→PPTX converter kept for the opt-in HTML render route. It is only meaningful with the HTML-route dependencies installed (see the repository README) and is not part of the default SVG surface.
+
+### `scripts/pixel_diff.py` and `scripts/verify_font_fallback.py`
+
+Visual/font regression helpers used during development to compare rendered pages and check font fallback coverage. Not part of the runtime contract.
+
+### `scripts/ci/`
+
+Repository-internal review automation (e.g. `review.py`, `review_pr.py`). Not part of the runtime contract.
 
 ## Completeness Notes
 
@@ -468,23 +596,6 @@ This document covers:
 
 - every executable entrypoint currently under `scripts/`,
 - every repository module outside tests that currently exposes a `__main__` path,
-- the distinction between stable CLIs and internal executable helpers.
+- the distinction between public CLIs, skill-workflow tooling, and internal executable helpers.
 
 If a new entrypoint is added later, update this file and keep the distinction between public and developer-only interfaces explicit.
-
-To follow a prepared reference-PPT style pack:
-
-```bash
-SESSION_ID=<new-unique-id>
-.venv/bin/python scripts/pptx_to_style_pack.py reference.pptx --session-id "$SESSION_ID"
-# Agent reads asset-inventory.json plus selected SVG files, then authors style-pack.json.
-.venv/bin/python scripts/validate_style_pack.py "/tmp/slidea/style-packs/$SESSION_ID"
-.venv/bin/python scripts/run_ppt_pipeline.py \
-  --text "<request>" \
-  --session-id "$SESSION_ID" \
-  --style-pack "/tmp/slidea/style-packs/$SESSION_ID"
-```
-
-The conversion command always writes to `/tmp/slidea/style-packs/<session-id>`. It creates editable reference SVGs, extracted image assets, `reference/conversion-report.json`, and an advisory `asset-inventory.json`; it does not create `style-pack.json` or PNG previews. The inventory reports deterministic candidate signals only. The Agent reads it together with selected SVG source, chooses a small representative subset, and explicitly records `global_style.text_container_usage` as a separate design dimension: whether text is normally unboxed, placed on filled backgrounds, or enclosed by border-only/filled boxes, including the roles that use title bands, labels, callouts, cards and summary strips. Reusable template decorations are authorized through top-level `reusable_assets` and page-level `fixed_image_elements` in `style-pack.json`. The subset must include one genuine cover, TOC, separator, or thanks reference for each such role that exists in the source; special-role completeness takes priority over the normal representative-page count.
-
-At pipeline startup, the validated pack is copied to `output/<run_id>/style_pack/`. Reference ids are selected during outline generation using page type, density, and structure, then saved in `outline/outline.json`. Page type is an exact-match constraint; cross-role assignments such as TOC-to-thanks are rejected. If a pack has no exact-type candidate for one target page, only that page uses the built-in template while the remaining pages retain style-pack references. Before parallel generation, Slidea prepares prompt-safe references under `slides/style_references/` and copies inherited shell images plus Agent-authorized reusable images into `slides/images/style-pack/`; every other `main-content` image remains reference-only. Generated style-mode pages receive the assigned background, master/layout layers, title geometry, header/footer, fixed logos, authorized `back`/`front` decorations, and page-number format through deterministic composition after generation, VLM review, and quality repair. Invalid packs, invalid model assignments after retry, or style-asset preflight errors still fall back to the built-in template workflow for the entire run. Runs without `--style-pack` retain the existing workflow unchanged.

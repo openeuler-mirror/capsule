@@ -6,20 +6,25 @@ Slidea is a graph-driven slide generation system built around LangGraph. The cod
 
 At the highest level, the system does this:
 
-1. Accept a natural-language slide request from the CLI.
-2. Parse the request into structured requirements.
-3. Gather user-provided references and optionally perform web/deep research.
-4. Generate a writing thought process for the presentation.
-5. Produce a normalized slide outline.
-6. Render each page as SVG (default route).
-7. Convert SVG pages into a native editable PPTX.
+1. Optionally consolidate user-provided documents into a single structured markdown (document processor), when the request comes with files or URLs.
+2. Accept a natural-language slide request from the CLI.
+3. Parse the request into structured requirements.
+4. Gather user-provided references and optionally perform web/deep research.
+5. Generate a writing thought process for the presentation.
+6. Produce a normalized slide outline.
+7. Render each page as SVG (default route), imitating a reference style pack when one is supplied.
+8. Convert SVG pages into a native editable PPTX.
+
+After delivery, the generated SVG source remains editable in place for agent-led page edits and re-export without a pipeline re-run (see [Editing Generated Decks](page-editing.md)).
 
 ## Top-Level Module Map
 
 | Module | Role |
 | --- | --- |
 | `scripts/` | CLI entrypoints, installer package, and CLI-side runtime helpers |
-| `core/` | Business logic graphs for research and PPT generation |
+| `core/` | Business logic graphs for research and PPT generation, plus shared utilities |
+| `skill/` | installable skill packages (Slidea, Deep Research) and their reference docs |
+| `web/` | the two independent product websites (open-source homepage and Slidea Cloud homepage) |
 | `tests/` | regression tests for CLI payloads, runtime config, and portability |
 
 ## Runtime Layers
@@ -76,7 +81,10 @@ This is the core product logic under `core/`.
 - `cache.py`: output path and JSON/text cache persistence
 - `llm.py`: LLM/VLM invocation wrappers
 - `crawl.py`: URL/file content acquisition
-- `tavily_search.py`: search integration
+- `search.py`: Tavily search integration
+- `document_parser/`: multi-format document parsing, PDF engines, and the document-processing pipeline
+- `image_payload.py`: VLM image payload encoding (`data_url` / `raw_base64`)
+- `libreoffice.py`: LibreOffice adapter for the opt-in HTML render route
 - `logger.py`: project logging
 - `interrupt.py`: shared interrupt enum for graph-to-CLI interaction
 
@@ -135,6 +143,11 @@ Key artifacts:
 - `thought/thought.md`
 - `outline/outline.json`
 - `ppt.json`
+- `formulas.json` (formula-bearing runs)
+- `style_pack/` (style-mode runs)
+- `documents/<task_id>/` (document-driven runs)
+
+Document-processing workspaces and PPT run caches share the same output root, so `OUTPUT_DIR` redirects both.
 
 Caching is controlled by `settings.USE_CACHE`.
 
@@ -169,12 +182,14 @@ Why SVG first:
 
 Render pipeline (default SVG route):
 
-1. choose template,
+1. choose a visual theme — one of the seven built-in templates, or the supplied style pack's per-page references,
 2. load shared PPT prompt,
 3. prepare output directory,
-4. generate each page as SVG (written to `slides/`),
-5. run quality checks (XML well-formedness, forbidden constructs, etc.),
-6. export native editable PPTX — local images are inlined into a temporary directory at export time so on-disk SVGs stay editable.
+4. assemble each page's image pool (web search, AI generation, document images) and render needed formulas to transparent PNGs,
+5. generate each page as SVG (written to `slides/`),
+6. run quality checks (XML well-formedness, forbidden constructs, etc.),
+7. for style-pack runs, deterministically restore the assigned background, layout layers, title geometry, header/footer, logos, and authorized decorations,
+8. export native editable PPTX — local images are inlined into a temporary directory at export time so on-disk SVGs stay editable.
 
 Any alternative render route is opt-in, not advertised through `skill/SKILL.md`, and documented only in the repository README.
 
