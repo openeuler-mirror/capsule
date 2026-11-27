@@ -150,7 +150,7 @@ The most effective reading order is:
 
 ## Integration With PPT Generation
 
-This module is not a standalone product surface in this repository. It is invoked by `ppt_generator/ppt_thought/node.py` when the system enters deep mode.
+Inside a slide run, this module is invoked by `ppt_generator/ppt_thought/node.py` when the system enters deep mode.
 
 Its inputs are intentionally small:
 
@@ -162,7 +162,16 @@ Its outputs are explicit:
 - `deep_report`
 - `report_file`
 
-That markdown report is then consumed by `ppt_generator` as a high-quality source document for outline generation. In the larger system, `deep_research` does not produce the final user artifact. It produces a structured intermediate representation that the PPT pipeline can trust and reuse.
+That markdown report is then consumed by `ppt_generator` as a high-quality source document for outline generation. In the larger system, `deep_research` does not produce the final user artifact in that flow. It produces a structured intermediate representation that the PPT pipeline can trust and reuse.
+
+## Standalone Usage
+
+The same engine is also a product on its own:
+
+- `scripts/run_deep_research.py` runs it directly from the CLI (`--research-request`, `--session-id`, `--resume`, `--recursion-limit`), writing the report under the configured output root. See [CLI Reference](../cli.md#4-scriptsrun_deep_researchpy).
+- `skill/deep_research/` packages it as an independently installable skill for agent environments, so users can request a research report without any slide generation.
+
+Standalone runs use the same graph, the same `<timestamp>_<semantic-summary>` run-directory naming, and the same session-id-based resume semantics as the rest of the project.
 
 ## Maintenance Focus
 

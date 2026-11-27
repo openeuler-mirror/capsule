@@ -67,7 +67,7 @@ The third layer is the visual implementation layer.
 
 Its job is not to rethink content. Its job is to turn an already-defined page structure into stable rendered artifacts. The default backend renders each page as SVG and exports native editable PPTX through the SVG-to-DrawingML converter. Any alternative backend is opt-in and documented in the repository README; it is not part of the default skill flow.
 
-In code, this lives in `thought_to_ppt/page_generators/` plus `utils/common.py` and `utils/browser.py`.
+In code, the default route lives in `thought_to_ppt/svg_page_generators/` plus `utils/` render support (`svg_pipeline/`, `svg_to_pptx/`, `svg_export.py`). The legacy HTML-route generators remain under `thought_to_ppt/page_generators/` with `utils/browser.py`.
 
 ### 4. The Runtime-Support Layer
 
@@ -197,11 +197,17 @@ This is the structural-planning subsystem. It solves "how should the content be 
 
 `PPTPage` is the critical intermediate representation here because it turns downstream rendering from "process a long document" into "process one page object at a time."
 
-### `thought_to_ppt/page_generators/`
+### `thought_to_ppt/svg_page_generators/`
 
-This is the visual-generation subsystem. It solves "how do we render each page type and keep the result usable."
+This is the visual-generation subsystem of the default route. It solves "how do we render each page type and keep the result usable."
 
-The content-page generator is the most complex component because it must handle not only text selection but also image retrieval, optional image generation, image scoring, and page layout.
+The content-page generator is the most complex component because it must handle not only text selection but also image retrieval, optional image generation, document-image pooling, formula rendering, image scoring, and page layout.
+
+Three supporting capabilities live next to it under `core/ppt_generator/utils/`:
+
+- `formula.py` — renders display LaTeX formulas to transparent PNGs and records them in `formulas.json`; formulas bypass image scoring and the top-N cut.
+- `style_pack.py` + `style_asset_inventory.py` — apply a user-supplied reference-PPTX style pack: per-page reference assignment, prompt-safe asset preparation, and deterministic post-generation composition of backgrounds, layout layers, and authorized decorations.
+- `doc_image_pool.py` — exposes document images (from `--image-json`) as a first-class image source alongside web search and AI generation.
 
 ## Minimal Code Map
 
@@ -214,9 +220,11 @@ With the architectural model established, the file mapping is simple:
 | `node.py` | Bridges thought generation into slide-generation entry points |
 | `ppt_thought/` | Intent layer and research routing |
 | `thought_to_ppt/` | Structure layer and rendering layer |
-| `svg_pipeline/` | SVG quality checking, finalization, templates, and spec locking |
-| `svg_to_pptx/` | Native editable PPTX export from SVG pages |
-| `utils/` | SVG / PPTX helpers, image handling, and render support |
+| `thought_to_ppt/svg_page_generators/` | Default-route page generators (cover/TOC/separator/content) |
+| `thought_to_ppt/page_generators/` | Legacy opt-in HTML-route page generators |
+| `utils/svg_pipeline/` | SVG quality checking, finalization, templates, and spec locking |
+| `utils/svg_to_pptx/` | Native editable PPTX export from SVG pages |
+| `utils/` | SVG / PPTX helpers, image handling, formulas, style packs, and render support |
 | `assets/` | templates and shared prompt assets |
 
 ## Source-Level Reading Guide
@@ -227,7 +235,7 @@ The most efficient reading order is:
 2. Read `ppt_thought/` to understand how user intent converges into a content blueprint.
 3. Read `thought_to_ppt/state.py` to understand `PPTPage` as the key intermediate representation.
 4. Read `outline_generator/` to understand how long-form content becomes page structure.
-5. Read `page_generators/` last to understand page-type specialization and render-quality feedback.
+5. Read `svg_page_generators/` last to understand page-type specialization and render-quality feedback (and `utils/formula.py` / `utils/style_pack.py` for the formula and style-pack capabilities).
 
 If you read the source in that order, the code stops looking like "many nodes and many prompts" and starts looking like a clean layered system.
 

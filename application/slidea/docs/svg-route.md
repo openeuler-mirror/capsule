@@ -24,6 +24,29 @@ Key output paths are recorded in `output/<run_id>/ppt.json`:
 - `template_name`: persisted so patch-render reuses the same visual template
 - `pptx_path`: generated native PPTX path (at the cache directory root)
 
+## Built-in Templates
+
+Out of the box, Slidea ships seven SVG templates: General Light (`common_light`), General Dark (`common_dark`), Political Red (`political_red`), Academic Blue (`academic_blue`), Cute Colorful (`cute_colorful`), Chinese Art (`chinese_art`), and English Art (`english_art`). The template registry lives at `core/ppt_generator/assets/svg_templates/style.json`.
+
+By default the pipeline auto-selects the best-matching template from the topic and audience. A run can also pin a template by naming the style in the request text; the chosen template is persisted in `ppt.json` (`template_name`) so patch rendering reuses it.
+
+Supplying `--style-pack` lets pages use references from a prepared style pack, with built-in templates available as a fallback. See [Style Pack Workflow](cli.md#3-style-pack-workflow).
+
+## Formula Rendering
+
+Display math formulas are supported natively on the SVG route. When a page needs a formula, the pipeline renders the LaTeX source to a transparent PNG under `slides/images/` (matplotlib mathtext, fixed black foreground, 300 DPI) and embeds it through the normal image channel. Formulas are deterministic needs, not scored preferences: they bypass the `TOP_N_IMAGE` cut and consume no VLM scoring call. Every rendered formula is recorded in `<run_id>/formulas.json` (LaTeX source, PNG path, natural size) so later edits can look the source up by image path.
+
+Current limitations, from a user's point of view:
+
+- Display formulas only — a formula occupies its own line. Inline math inside a sentence is not supported.
+- Mathtext coverage: fractions, sums, integrals, Greek letters, sub/superscripts, roots, simple matrices. Multi-line environments (`align`, `cases`, `equation`) are not supported.
+- Formulas containing CJK characters are skipped; keep descriptive text in normal text boxes.
+- The default black foreground suits light backgrounds. When editing a page by hand, pass `--color "#FFFFFF"` to `scripts/render_formula.py` for dark backgrounds. See [Editing Generated Decks](page-editing.md).
+
+## Image Download Reliability
+
+Page images (web search results, AI generation backends, and fetched URLs) are downloaded with a hard timeout (20 seconds, including a no-Referer retry for common anti-hotlink 403s). An image that times out, fails, or does not decode as a raster image is dropped from the page pool instead of failing the page. The route proceeds with the remaining pool, so a flaky source degrades gracefully.
+
 ## Cache And Patch Rendering
 
 Render from a cached outline (default SVG route):
