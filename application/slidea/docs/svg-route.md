@@ -34,14 +34,7 @@ Supplying `--style-pack` lets pages use references from a prepared style pack, w
 
 ## Formula Rendering
 
-Display math formulas are supported natively on the SVG route. When a page needs a formula, the pipeline renders the LaTeX source to a transparent PNG under `slides/images/` (matplotlib mathtext, fixed black foreground, 300 DPI) and embeds it through the normal image channel. Formulas are deterministic needs, not scored preferences: they bypass the `TOP_N_IMAGE` cut and consume no VLM scoring call. Every rendered formula is recorded in `<run_id>/formulas.json` (LaTeX source, PNG path, natural size) so later edits can look the source up by image path.
-
-Current limitations, from a user's point of view:
-
-- Display formulas only — a formula occupies its own line. Inline math inside a sentence is not supported.
-- Mathtext coverage: fractions, sums, integrals, Greek letters, sub/superscripts, roots, simple matrices. Multi-line environments (`align`, `cases`, `equation`) are not supported.
-- Formulas containing CJK characters are skipped; keep descriptive text in normal text boxes.
-- The default black foreground suits light backgrounds. When editing a page by hand, pass `--color "#FFFFFF"` to `scripts/render_formula.py` for dark backgrounds. See [Editing Generated Decks](page-editing.md).
+The SVG route renders display formulas to transparent PNGs and embeds them as pictures. Formula images bypass image scoring and the ordinary `TOP_N_IMAGE` quota. See [LaTeX Formula Rendering](formula-rendering.md) for supported notation, source lookup, and manual rendering.
 
 ## Image Download Reliability
 

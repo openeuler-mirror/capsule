@@ -5,11 +5,12 @@ This directory contains public-facing documentation for the Slidea skill. The co
 ## Documentation Map
 
 - [Quickstart](quickstart.md): environment setup, required configuration, the shortest path to a successful local run, and an overview of everything Slidea can currently do
-- [Configuration Reference](configuration.md): every `.env` setting, its default, and what it controls
+- [Configuration Reference](configuration.md): `.env` settings and defaults for the pipeline and optional services
 - [CLI Reference](cli.md): command entrypoints, stage model, arguments, and output contracts
 - [Architecture Overview](architecture.md): end-to-end system design, runtime flow, cache model, and major modules
-- [SVG Render Route](svg-route.md): default SVG-to-native-PPTX backend, built-in templates, formula rendering, quality gates, and patch render
+- [SVG Render Route](svg-route.md): default SVG-to-native-PPTX backend, built-in templates, quality gates, and patch render
 - [Editing Generated Decks](page-editing.md): page-level edits on the generated SVG source — text, images, layout, formulas, diagrams — and PPTX re-export
+- [LaTeX Formula Rendering](formula-rendering.md) covers automatic display formulas and how to add or replace one in an existing deck.
 - [App Overview](core/README.md): index of the `core/` package and how its subgraphs fit together
 - [Deep Research App](core/deep-research.md): recursive research/writing graph, standalone CLI, and the installable Deep Research skill
 - [PPT Generator App](core/ppt-generator.md): thought generation, outline generation, and page rendering internals

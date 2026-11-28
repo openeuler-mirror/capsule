@@ -21,7 +21,7 @@ These entrypoints are stable and documented, but they are steps of an agent-driv
 
 - `scripts/pptx_to_style_pack.py` — reference-PPTX style extraction (see [Style Pack Workflow](#3-style-pack-workflow))
 - `scripts/validate_style_pack.py` — style pack validation (see [Style Pack Workflow](#3-style-pack-workflow))
-- `scripts/render_formula.py` — on-demand formula rendering for page edits (see [Editing Generated Decks](page-editing.md))
+- `scripts/render_formula.py` — on-demand formula rendering for page edits (see [LaTeX Formula Rendering](formula-rendering.md))
 
 ### Developer-only entrypoints
 
@@ -229,7 +229,7 @@ Depending on the stage, it may also read or write:
 - `thought/thought.md`
 - `outline/outline.json`
 - `ppt.json`
-- `formulas.json` — registry of every formula rendered for the run (see [SVG Route](svg-route.md#formula-rendering))
+- `formulas.json` records the LaTeX source and metadata for rendered formulas. See [LaTeX Formula Rendering](formula-rendering.md).
 
 Notes on the reference files:
 
@@ -441,7 +441,7 @@ Renders a single LaTeX display formula to a transparent PNG for an existing run 
 
 Omit `--color` to use black. The default resolution is 300 DPI and can be changed with `--dpi`.
 
-Full contract: [Editing Generated Decks](page-editing.md#scriptsrender_formulapy).
+See [Add or Replace a Formula](formula-rendering.md#add-or-replace-a-formula) for the output fields and the SVG update.
 
 ## 6. `scripts/svg_to_pptx.py`
 
