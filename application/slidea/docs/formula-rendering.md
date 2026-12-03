@@ -1,5 +1,7 @@
 # LaTeX Formula Rendering
 
+[简体中文](formula-rendering_CN.md)
+
 Slidea renders display formulas as transparent PNGs on the default SVG route. The exported PPTX contains each formula as a picture. To change its math, edit the LaTeX source and render a new image.
 
 ## During Generation

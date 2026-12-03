@@ -1,5 +1,7 @@
 # Quickstart
 
+[简体中文](quickstart_CN.md)
+
 This guide explains the fastest way to start using Slidea, with the recommended skill-based path first and direct source execution second.
 
 ## Feature Overview

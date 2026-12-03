@@ -1,5 +1,7 @@
 # Editing Generated Decks (Phase 3)
 
+[简体中文](page-editing_CN.md)
+
 After the pipeline produces a PPTX, the Slidea skill can reword a title, swap an image, adjust a layout, add a formula, or redraw a page as a diagram without re-running generation. You can also edit and export the generated SVG files by hand.
 
 ## Edit the Generated SVG

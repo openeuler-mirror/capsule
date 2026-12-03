@@ -1,5 +1,7 @@
 # Configuration Reference
 
+[简体中文](configuration_CN.md)
+
 The pipeline reads `.env` from the Slidea root (the installed skill or the `application/slidea` source directory). It can read settings from the environment, and values in `.env` take precedence over matching environment variables. See [`.env.example`](../.env.example) for the annotated template.
 
 Only the three `DEFAULT_LLM_*` values are required. Everything else is optional, and missing optional capabilities degrade gracefully instead of failing the run (see [Architecture — Reliability](architecture.md#reliability-and-degradation-strategy)).
